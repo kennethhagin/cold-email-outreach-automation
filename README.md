@@ -37,7 +37,9 @@ Manual Trigger → Build Test Email → Send Test Email
 
 ## Project Demo
 
-A screen recording demonstrating the workflow execution is included in this repository.
+🎥 **[Watch the Cold Email Outreach Automation Demo](https://github.com/kennethhagin/cold-email-outreach-automation/blob/main/cold-email-outreach-automation-Demo.mp4.mov)**
+
+A screen recording demonstrating the n8n workflow execution, automated email process, and execution tracking.
 
 ## Workflow JSON
 
