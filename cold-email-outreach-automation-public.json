@@ -1,0 +1,218 @@
+{
+  "name": "Cold Email Outreach Automation - Public Demo",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 8-21 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "71eaad42-2284-4d30-80ea-d7ae92039cc1",
+      "name": "Every 5 min (8AM-10PM, weekdays)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        176,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ================= SETTINGS YOU MAY CHANGE =================\n// To stop emailing someone, type their email address between quotes, separated by commas.\n// Example: const DO_NOT_EMAIL = [\"abc@company.com\", \"xyz@company.com\"];\nconst DO_NOT_EMAIL = [];\n// Emails per day (Gmail's own limit is 500, so keep this at 450 or below)\nconst DAILY_CAP = 450;\n// ===========================================================\n\nconst SUBJECT = \"Inquiry About Catalog / Marketplace Operations Opportunities\";\nfunction buildEmail(name, company, generic) {\n  const greeting = generic ? 'Hiring Team' : name;\n  const org = company ? company : 'your organization';\n  const text = `Dear ${greeting},\n\nI hope you’re doing well.\n\nI’m reaching out to ask whether ${org} has any current or upcoming fully remote opportunities in Catalog Operations, Marketplace Operations, Product Operations, or related data quality roles.\n\nI have five years of experience as a Catalog Operations Associate at Amazon, supporting EU marketplaces. I’m currently looking only for permanent, fully remote (work-from-home) opportunities based in India, so on-site or hybrid roles would not be a fit.\n\nIf there’s a suitable fully remote opening, I’d be grateful if you could consider my profile or direct me to the appropriate recruiter or careers channel. If appropriate, I’d also appreciate a referral.\n\nI’ve shared my resume here for your consideration: https://example.com/resume\n\nThank you for your time.\n\nWarm regards,\nYour Name\nCity, Country\nyou@example.com\nLinkedIn: https://www.linkedin.com/in/your-profile`;\n  return text;\n}\n\nconst contacts = getContacts();\nconst sd = $getWorkflowStaticData('global');\n\n// Current time in India\nconst ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));\nconst today = ist.getFullYear() + '-' + (ist.getMonth() + 1) + '-' + ist.getDate();\n\nif (sd.next === undefined) { sd.next = 0; sd.sent = 0; sd.errors = 0; sd.consecErrors = 0; }\nif (sd.day !== today) { sd.day = today; sd.sentToday = 0; }\n\n// Safety stop for the rest of today if there were several errors in a row\nif (sd.pausedDay === today) return [];\n\n// Spread the day's emails across 8:00 AM - 9:55 PM (168 five-minute slots)\nconst slot = (ist.getHours() - 8) * 12 + Math.floor(ist.getMinutes() / 5);\nconst slotsLeft = Math.max(1, 168 - slot);\nconst remaining = DAILY_CAP - sd.sentToday;\nif (remaining <= 0) return [];\n\nlet batch = Math.ceil(remaining / slotsLeft);\nif (slotsLeft > 6) batch += Math.floor(Math.random() * 3) - 1;   // small random variation\nbatch = Math.max(0, Math.min(batch, 10, remaining));\nif (batch === 0) return [];\n\n// Pick the next contacts (skipping anyone on the do-not-email list)\nconst block = DO_NOT_EMAIL.map(e => String(e).toLowerCase().trim());\nconst out = [];\nlet i = sd.next;\nwhile (out.length < batch && i < contacts.length) {\n  const c = contacts[i];\n  if (!block.includes(c[1])) {\n    out.push({ json: {\n      index: i,\n      total: contacts.length,\n      to: c[1],\n      subject: SUBJECT,\n      text: buildEmail(c[0], c[2], c[3] === 1)\n    } });\n  } else {\n    sd.next = i + 1;   // skip blocked contact\n  }\n  i++;\n}\nif (out.length === 0) { sd.finished = true; }\nreturn out;\n\n// ---- Demo contact list only. Replace with your own authorized contacts before use. ----\n// Each row is: [Name, Email, Company, UseGenericGreeting]\nfunction getContacts() {\n  return [\n    [\"Demo Recruiter One\", \"recruiter1@example.com\", \"Example Company\", 0],\n    [\"Demo Recruiter Two\", \"recruiter2@example.com\", \"Example Company\", 0],\n    [\"\", \"hiring@example.com\", \"Example Company\", 1]\n  ];\n}"
+      },
+      "id": "343c9c6e-8e40-4ce8-86af-fa686ba80ceb",
+      "name": "Pick Next Contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Your Name <you@example.com>",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "05acf2aa-68be-4bc0-b43a-080273044bc9",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        656,
+        352
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const sd = $getWorkflowStaticData('global');\nconst picked = $('Pick Next Contact').all();\nconst results = $input.all();\n\nconst ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));\nconst today = ist.getFullYear() + '-' + (ist.getMonth() + 1) + '-' + ist.getDate();\n\nlet ok = 0, bad = 0;\nfor (let k = 0; k < picked.length; k++) {\n  const failed = !results[k] || results[k].json.error !== undefined;\n  if (!failed) { sd.sent += 1; sd.sentToday += 1; sd.consecErrors = 0; ok++; }\n  else {\n    sd.errors += 1; sd.consecErrors += 1; bad++;\n    if (sd.consecErrors >= 5) { sd.pausedDay = today; sd.consecErrors = 0; }\n  }\n}\nconst lastIndex = Math.max(...picked.map(p => p.json.index));\nsd.next = lastIndex + 1;\n\nreturn [{ json: {\n  thisRun: ok + ' sent, ' + bad + ' failed',\n  sentToday: sd.sentToday,\n  totalSent: sd.sent,\n  totalFailed: sd.errors,\n  progress: sd.next + ' of ' + picked[0].json.total + ' contacts processed',\n  pausedToday: sd.pausedDay === today\n} }];"
+      },
+      "id": "2c916789-d156-4057-90af-e55957b8e939",
+      "name": "Record Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        352
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "1c32c080-761d-40c2-bd7d-cd4a2c8133c8",
+      "name": "TEST: click here to send a test to myself",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        176,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds a sample email using the same template, addressed to YOU.\nfunction buildEmail(name, company, generic) {\n  const greeting = generic ? 'Hiring Team' : name;\n  const org = company ? company : 'your organization';\n  const text = `Dear ${greeting},\n\nI hope you’re doing well.\n\nI’m reaching out to ask whether ${org} has any current or upcoming fully remote opportunities in Catalog Operations, Marketplace Operations, Product Operations, or related data quality roles.\n\nI have five years of experience as a Catalog Operations Associate at Amazon, supporting EU marketplaces. I’m currently looking only for permanent, fully remote (work-from-home) opportunities based in India, so on-site or hybrid roles would not be a fit.\n\nIf there’s a suitable fully remote opening, I’d be grateful if you could consider my profile or direct me to the appropriate recruiter or careers channel. If appropriate, I’d also appreciate a referral.\n\nI’ve shared my resume here for your consideration: https://example.com/resume\n\nThank you for your time.\n\nWarm regards,\nYour Name\nCity, Country\nyou@example.com\nLinkedIn: https://www.linkedin.com/in/your-profile`;\n  return text;\n}\nreturn [{ json: {\n  to: \"you@example.com\",\n  subject: \"[TEST] Inquiry About Catalog / Marketplace Operations Opportunities\",\n  text: buildEmail(\"Your Name\", \"Test Company\", false)\n} }];"
+      },
+      "id": "b112fb40-2718-4d99-b934-d12ee9eeae3f",
+      "name": "Build Test Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Your Name <you@example.com>",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "ca5ff762-d01a-44e6-a3f6-32c6fce231be",
+      "name": "Send Test Email To Myself",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        656,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## MAIN AUTOMATION (weekday demo)\nRuns every 5 minutes from 8:00 AM to 9:55 PM India time, Monday to Friday. Demo contacts only.\n1. Configure your own email credential after importing.\n2. Replace demo contacts with contacts you are authorized to contact.\n3. Test carefully before activating.",
+        "height": 200,
+        "width": 900,
+        "color": 4
+      },
+      "id": "b299a241-14c6-4676-9a58-e41667b197dc",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## TEST ONLY\nRun this test flow with your own email configuration. Replace the example address before testing.",
+        "height": 140,
+        "width": 700,
+        "color": 3
+      },
+      "id": "abc0fd2f-4596-4028-a0f6-f05b535bada9",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        544
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 5 min (8AM-10PM, all 7 days)": {
+      "main": [
+        [
+          {
+            "node": "Pick Next Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next Contact": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Record Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: click here to send a test to myself": {
+      "main": [
+        [
+          {
+            "node": "Build Test Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Test Email": {
+      "main": [
+        [
+          {
+            "node": "Send Test Email To Myself",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}
